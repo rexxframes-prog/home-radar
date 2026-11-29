@@ -1,0 +1,13 @@
+# Your home stays on your machine: floor plan, phones, learned rooms, history, calibration
+house.json
+phones.json
+rooms.json
+history.json
+calib.json
+demo-data/
+# compiled sensor readers (run.sh builds them)
+stream
+ble
+__pycache__/
+*.log
+.DS_Store

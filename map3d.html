@@ -1,0 +1,346 @@
+<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Home Radar</title>
+<style>
+:root{--bg:#0b0e13;--card:#151a21;--ink:#e8ecf1;--dim:#8b95a3;--blue:#4da3ff;--hot:#ff5d5d;--ok:#3ecf8e;--gold:#ffc94d}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 -apple-system,system-ui,sans-serif}
+.stage{position:relative}
+#view{width:100%;height:62vh;display:block;touch-action:none}
+.hud{position:absolute;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;align-items:flex-start;gap:8px;pointer-events:none}
+.hud>*{pointer-events:auto}
+#status{font-size:30px;font-weight:800;letter-spacing:.02em;text-shadow:0 2px 12px #000}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.chip{background:#0b0e13cc;border:1px solid #2a313c;border-radius:999px;padding:4px 10px;font-size:12px;font-weight:600;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.still{color:var(--ok)}.moving{color:var(--hot)}
+.tools{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+button,a.btn{background:#0b0e13cc;color:var(--ink);border:1px solid #2a313c;border-radius:10px;padding:8px 10px;font:inherit;font-size:12px;font-weight:600;text-decoration:none}
+button.on{background:var(--blue);color:#06121f;border-color:var(--blue)}
+#tip{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);display:none}
+.wrap{padding:12px 16px 32px;display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));max-width:1100px;margin:auto}
+.card{background:var(--card);border-radius:14px;padding:14px 16px;min-width:0}
+.lbl{color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:.08em;margin-bottom:8px}
+.row{display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-bottom:1px solid #1f252e;gap:8px}
+.row:last-child{border:0}.row>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px;vertical-align:middle}
+.meter{height:6px;border-radius:3px;background:#232a35;width:80px;overflow:hidden;flex:none}.meter i{display:block;height:100%}
+.dim{color:var(--dim);font-size:12px}a{color:var(--blue)}
+#tl{width:100%;height:90px;display:block}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head><body>
+<div class="stage"><canvas id="view"></canvas>
+  <div class="hud">
+    <div><div id="status" class="still">STILL</div>
+      <div class="chips"><span class="chip" id="cAlarm">Alarm off</span><span class="chip" id="cSig">WiFi –</span><span class="chip" id="cBt">0 Bluetooth</span></div></div>
+    <div class="tools"><button data-m="router">📡 Move</button><button data-m="mac">🖥 Move</button><a class="btn" href="/simple">Setup</a></div>
+  </div>
+  <div id="tip" class="chip">Tap the floor to place it</div>
+</div>
+<div class="wrap">
+  <div class="card"><div class="lbl">Family</div><div id="family"></div>
+    <div style="display:flex;gap:8px;margin-top:10px"><input id="nm" placeholder="Your name" style="flex:1;min-width:0;background:#232a35;color:var(--ink);border:0;border-radius:10px;padding:9px 12px;font:inherit"><button id="regb">Register this phone</button></div>
+    <div id="msg" class="dim" style="margin-top:6px">Each person: open this page on their phone, type a name, tap Register. Then tap “Mine” on a Bluetooth device they always wear.</div></div>
+  <div class="card"><div class="lbl">Nearby Bluetooth</div>
+    <div class="dim" style="margin-bottom:6px">📱 phone · 💻 computer · ⌚ watch/band · 🎧 headphones · 📍 tracker · 📺 TV/speaker · 📶 unknown</div><div id="bt"></div>
+    <div class="dim" style="margin-top:8px">Each ring = one device at its estimated distance from the Mac mini. Direction can't be known with one receiver. 📏 = hold the device 1 m from the Mac mini and tap to calibrate (✓).</div></div>
+  <div class="card"><div class="lbl">Teach rooms</div>
+    <div class="dim">Take your phone (and wear your watch or band). Stand in a room, pick it, tap Learn and stay put 20 s. Repeat for each room.</div>
+    <div style="display:flex;gap:8px;margin-top:10px"><select id="room" style="flex:1;min-width:0;background:#232a35;color:var(--ink);border:0;border-radius:10px;padding:9px 10px;font:inherit"></select><button id="learnb">Learn (20 s)</button></div>
+    <div id="learned" class="dim" style="margin-top:8px"></div><div id="lmsg" style="margin-top:6px;color:var(--blue);font-weight:600"></div>
+    <div class="lbl" style="margin-top:12px">Where things are</div><div id="where"><div class="dim">Learn at least 2 rooms.</div></div>
+    <button id="unlearnb" style="margin-top:10px">Forget all rooms</button></div>
+  <div class="card" style="grid-column:1/-1"><div class="lbl">Last 24 hours · motion across the beam</div><canvas id="tl"></canvas><div id="events" style="margin-top:8px"></div></div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+// Floor plan in metres from house.json (yours, never committed) or house.example.json. x = left->right, z = top->bottom.
+const HOUSE = await (await fetch('/house')).json();
+const ROOMS = HOUSE.rooms;   // name, type, x0, z0, x1, z1
+const WALLS = HOUSE.walls;   // x0, z0, x1, z1 (gaps = doorways)
+const EXITS = HOUSE.exits;   // doors to outside
+const xs = ROOMS.flatMap(r => [r[2], r[4]]), zs = ROOMS.flatMap(r => [r[3], r[5]]);
+const CX = (Math.min(...xs) + Math.max(...xs)) / 2, CZ = (Math.min(...zs) + Math.max(...zs)) / 2;
+const SIZE = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs));
+const rDist = m => Math.max(0.5, m);   // true metres around the Mac mini (min 0.5 so rings clear the box)
+const LKEY = 'home-radar:' + HOUSE.name;
+let L; try { L = JSON.parse(localStorage.getItem(LKEY)) } catch {}
+L = L || {router: HOUSE.router, mac: HOUSE.mac};
+const saveL = () => { try { localStorage.setItem(LKEY, JSON.stringify(L)) } catch {} };
+const at = ([x, z], h = 0) => new THREE.Vector3(x, h, z);
+
+// ---------- scene
+const canvas = $('view');
+const renderer = new THREE.WebGLRenderer({canvas, antialias: true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b0e13); scene.fog = new THREE.Fog(0x0b0e13, SIZE * 2.25, SIZE * 4.5);
+const cam = new THREE.PerspectiveCamera(45, 1, 0.1, SIZE * 5); cam.position.set(CX - SIZE * 0.55, SIZE * 1.2, CZ + SIZE);
+const ctl = new OrbitControls(cam, canvas);
+ctl.target.set(CX, 0, CZ); ctl.maxDistance = SIZE * 3; ctl.enableDamping = true; ctl.maxPolarAngle = Math.PI * 0.48; ctl.autoRotate = true; ctl.autoRotateSpeed = 0.4;
+scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x101418, 1.1));
+const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(4, 10, 6); scene.add(sun);
+const FLOOR = Math.ceil(SIZE * 2);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(FLOOR, FLOOR), new THREE.MeshStandardMaterial({color: 0x121820, roughness: 1}));
+floor.rotation.x = -Math.PI / 2; floor.position.set(CX, 0, CZ); scene.add(floor);
+const grid = new THREE.GridHelper(FLOOR, FLOOR, 0x1a212a, 0x161c24); grid.position.set(CX, 0.002, CZ); scene.add(grid);
+const flat = (geo, color, opacity) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({color, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false})); m.rotation.x = -Math.PI / 2; return m };
+
+// house: room tiles + labels, walls, exits
+const ROOM_COLOR = {bed: 0xff5d5d, bath: 0xffc94d, live: 0x4da3ff, entry: 0x3ecf8e, hall: 0x8b95a3, garage: 0xe8a24a};
+const rooms = ROOMS.map(([name, type, x0, z0, x1, z1]) => {
+  const tile = flat(new THREE.PlaneGeometry(x1 - x0, z1 - z0), ROOM_COLOR[type], 0.16);
+  tile.position.set((x0 + x1) / 2, 0.01, (z0 + z1) / 2); scene.add(tile);
+  const s = textSprite(name, 3.8); s.position.set((x0 + x1) / 2, 0.25, (z0 + z1) / 2); s.material.opacity = 0.8; scene.add(s);
+  return {name, x0, z0, x1, z1, tile};
+});
+const wallMat = new THREE.MeshStandardMaterial({color: 0xd9e0e8, roughness: .8});
+WALLS.forEach(([x0, z0, x1, z1]) => {
+  const len = Math.hypot(x1 - x0, z1 - z0);
+  const w = new THREE.Mesh(new THREE.BoxGeometry(x0 === x1 ? 0.12 : len + 0.12, 0.9, z0 === z1 ? 0.12 : len + 0.12), wallMat);
+  w.position.set((x0 + x1) / 2, 0.45, (z0 + z1) / 2); scene.add(w);
+});
+EXITS.forEach(([x0, z0, x1, z1]) => {
+  const d = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.2, x1 - x0), 0.06, Math.max(0.2, z1 - z0)), new THREE.MeshBasicMaterial({color: 0x3ecf8e}));
+  d.position.set((x0 + x1) / 2, 0.03, (z0 + z1) / 2); scene.add(d);
+});
+const roomAt = (x, z) => rooms.find(r => x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1)?.name;
+let beamRooms = [];
+
+// router + WiFi waves
+const router = new THREE.Group();
+const tower = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.9, 0.35), new THREE.MeshStandardMaterial({color: 0x1d2633, metalness: .3, roughness: .4}));
+tower.position.y = 0.45; router.add(tower);
+const led = new THREE.Mesh(new THREE.SphereGeometry(0.05), new THREE.MeshBasicMaterial({color: 0x4da3ff})); led.position.set(0, 0.75, 0.18); router.add(led);
+scene.add(router);
+const waves = [0, 1, 2].map(() => { const m = flat(new THREE.RingGeometry(0.95, 1, 64), 0x4da3ff, 0.4); m.position.y = 0.01; scene.add(m); return m });
+
+// Mac mini
+const mac = new THREE.Group();
+const box = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.18, 0.7), new THREE.MeshStandardMaterial({color: 0xc9d1db, metalness: .6, roughness: .3}));
+box.position.y = 0.09; mac.add(box);
+const macLed = new THREE.Mesh(new THREE.SphereGeometry(0.035), new THREE.MeshBasicMaterial({color: 0x3ecf8e})); macLed.position.set(0, 0.09, 0.36); mac.add(macLed);
+scene.add(mac);
+
+// radar around the Mac mini
+const radar = new THREE.Group(); scene.add(radar);
+function textSprite(text, w = 1.6) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 64;
+  const g = c.getContext('2d'); g.font = '600 26px -apple-system,system-ui,sans-serif';
+  const tw = Math.min(250, g.measureText(text).width + 22);
+  g.fillStyle = 'rgba(11,14,19,.78)'; g.beginPath(); g.roundRect((256 - tw) / 2, 12, tw, 40, 12); g.fill();
+  g.fillStyle = '#e8ecf1'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 128, 33);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({map: new THREE.CanvasTexture(c), transparent: true, depthTest: false}));
+  s.scale.set(w, w / 4, 1); return s;
+}
+[1, 3, 5, 8].forEach(m => {
+  radar.add(flat(new THREE.RingGeometry(rDist(m) - 0.01, rDist(m) + 0.01, 96), 0x8b95a3, 0.14));
+  const s = textSprite(`${m} m`, 1.8); s.position.set(rDist(m), 0.05, 0); s.material.opacity = 0.6; radar.add(s);
+});
+const pivot = new THREE.Group(); radar.add(pivot);
+pivot.add(flat(new THREE.CircleGeometry(rDist(8), 48, 0, 0.6), 0x3ecf8e, 0.12));
+
+// beam Mac <-> router
+const beamMat = new THREE.MeshBasicMaterial({color: 0x4da3ff, transparent: true, opacity: 0.35});
+const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1, 12), beamMat); scene.add(beam);
+let A, B;
+function layout() {
+  router.position.copy(at(L.router)); mac.position.copy(at(L.mac)); radar.position.copy(at(L.mac, 0.015));
+  waves.forEach(w => { w.position.x = router.position.x; w.position.z = router.position.z });
+  A = at(L.router, 0.75); B = at(L.mac, 0.12);
+  const d = B.clone().sub(A);
+  beam.position.copy(A).addScaledVector(d, 0.5); beam.scale.set(1, d.length(), 1);
+  beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+  beamRooms = [...new Set(Array.from({length: 41}, (_, i) => { const p = A.clone().lerp(B, i / 40); return roomAt(p.x, p.z) }).filter(Boolean))];
+}
+const ripples = [], ringTurn = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, 0, 0));
+function spawnRipple() {
+  const m = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.015, 8, 48), new THREE.MeshBasicMaterial({color: 0xff5d5d, transparent: true}));
+  m.position.copy(A.clone().lerp(B, Math.random())); m.quaternion.copy(beam.quaternion).multiply(ringTurn);
+  scene.add(m); ripples.push({m, t: 0});
+}
+
+// ---------- Bluetooth: one ring per device at its estimated distance (direction is unknown)
+const TYPES = {   // type -> [icon, color]
+  'Phone': ['📱', 0x4da3ff], 'Phone/computer': ['📱', 0x4da3ff], 'Tablet': ['📱', 0x4da3ff],
+  'Laptop': ['💻', 0xb07cff], 'Computer': ['💻', 0xb07cff], 'Watch': ['⌚', 0x3ecf8e], 'Fitness band': ['⌚', 0x3ecf8e],
+  'Headphones': ['🎧', 0xffffff], 'Tracker': ['📍', 0xffc94d], 'TV/speaker': ['📺', 0xff8fd0],
+};
+const kindColor = t => TYPES[t]?.[1] ?? 0x7d8796;
+const icon = t => TYPES[t]?.[0] ?? '📶';
+const title = d => d.name || d.type || 'Unknown device';
+const hex = n => '#' + n.toString(16).padStart(6, '0');
+const rings = new Map();
+const dropLabel = o => { if (o.sprite) { scene.remove(o.sprite); o.sprite.material.map.dispose(); o.sprite.material.dispose(); o.sprite = null } };
+function updateRings(list) {
+  const seen = new Set();
+  list.slice(0, 8).forEach((d, i) => {
+    seen.add(d.id);
+    let o = rings.get(d.id);
+    if (!o) {
+      const mesh = flat(new THREE.RingGeometry(0.96, 1, 128), kindColor(d.type), 0.7);
+      o = {mesh, sprite: null, text: '', r: rDist(d.dist)}; mesh.scale.setScalar(o.r); scene.add(mesh); rings.set(d.id, o);
+    }
+    o.target = rDist(d.dist); o.angle = -2.2 + i * 0.62; o.y = 0.03 + i * 0.004;
+    o.mesh.material.opacity = i < 4 ? 0.8 : 0.35;
+    const text = i < 5 ? `${icon(d.type)} ${title(d)} · ${d.dist} m${d.cal ? ' ✓' : ''}` : '';
+    if (text !== o.text) { dropLabel(o); o.text = text; if (text) { o.sprite = textSprite(text, 2.2); scene.add(o.sprite) } }
+  });
+  for (const [id, o] of rings) if (!seen.has(id)) { scene.remove(o.mesh); o.mesh.geometry.dispose(); o.mesh.material.dispose(); dropLabel(o); rings.delete(id) }
+}
+
+// ---------- devices located in learned rooms: a dot at the room's centre
+const placed = new Map();
+function updateLocated(list) {
+  const seen = new Set(), perRoom = {};
+  list.forEach(d => {
+    seen.add(d.name);
+    const r = rooms.find(r => r.name === d.room); if (!r) return;
+    const k = perRoom[d.room] = (perRoom[d.room] ?? -1) + 1;
+    let o = placed.get(d.name);
+    if (!o) {
+      const c = kindColor(d.type);
+      const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.22, 20, 14), new THREE.MeshStandardMaterial({color: c, emissive: c, emissiveIntensity: 0.8}));
+      const sprite = textSprite(`${icon(d.type)} ${d.name}`, 2.6);
+      mesh.position.set((r.x0 + r.x1) / 2, 0.5, (r.z0 + r.z1) / 2); scene.add(mesh, sprite);
+      o = {mesh, sprite}; placed.set(d.name, o);
+    }
+    o.target = new THREE.Vector3((r.x0 + r.x1) / 2 + (k - 0.5) * 0.9, 0.5, (r.z0 + r.z1) / 2 + 0.8);
+  });
+  for (const [n, o] of placed) if (!seen.has(n)) { scene.remove(o.mesh, o.sprite); o.mesh.geometry.dispose(); o.mesh.material.dispose(); o.sprite.material.map.dispose(); o.sprite.material.dispose(); placed.delete(n) }
+}
+
+// ---------- tap floor to place router / Mac
+let mode = null, downAt = null;
+const setMode = m => { mode = m; document.querySelectorAll('[data-m]').forEach(x => x.classList.toggle('on', x.dataset.m === mode)); $('tip').style.display = mode ? 'block' : 'none' };
+document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => setMode(mode === b.dataset.m ? null : b.dataset.m));
+canvas.addEventListener('pointerdown', e => { downAt = [e.clientX, e.clientY]; ctl.autoRotate = false });
+canvas.addEventListener('pointerup', e => {
+  if (!mode || !downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 6) return;
+  const r = canvas.getBoundingClientRect(), ray = new THREE.Raycaster();
+  ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), cam);
+  const hit = ray.intersectObject(floor)[0]; if (!hit) return;
+  L[mode] = [Math.round(hit.point.x * 10) / 10, Math.round(hit.point.z * 10) / 10]; saveL(); layout(); setMode(null);
+});
+
+// ---------- live data
+let motion = false, tick = 0;
+const ago = s => s < 90 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : Math.round(s / 3600) + ' h ago';
+function renderLists(d) {
+  $('learned').textContent = d.learned.length ? 'Learned: ' + d.learned.join(', ') + ' ✓' : 'No rooms learned yet.';
+  if (d.learned.length >= 2) $('where').innerHTML = d.located.length ? d.located.map(x =>
+    `<div class="row"><span>${icon(x.type)} ${esc(x.name)}</span><span><b>${esc(x.room)}</b>${x.alt ? ` <span class="dim">or ${esc(x.alt)}</span>` : ''}</span></div>`).join('')
+    : '<div class="dim">None of your learned devices are heard right now.</div>';
+  $('family').innerHTML = d.phones.length ? d.phones.map(p =>
+    `<div class="row"><span><span class="dot" style="background:${p.home ? 'var(--ok)' : '#4a5361'}"></span>${esc(p.name)}${p.ble ? ` <span class="dim">+ ${esc(p.ble)}</span>` : ''}</span><span style="display:flex;gap:8px;align-items:center;flex:none"><span class="dim">${p.home ? 'home' : 'away'} · ${ago(p.ago)}</span><button data-forget="${esc(p.name)}" style="padding:4px 8px">✕</button></span></div>`).join('')
+    : '<div class="dim">No phones registered yet. Open <a href="/simple">Setup</a> on each phone and tap Register.</div>';
+  $('bt').innerHTML = d.ble.slice(0, 8).map(b => {
+    const c = hex(kindColor(b.type)), pct = Math.max(5, Math.min(100, (b.rssi + 100) * 1.6));
+    const owner = b.name && d.phones.find(p => p.ble === b.name);
+    const cal = b.name ? `<button data-cal="${esc(b.name)}" style="padding:4px 8px" title="Calibrate at 1 m">📏</button>` : '';
+    const tag = !b.name ? '' : owner ? `<button data-ble="${esc(b.name)}" style="padding:4px 8px">🔗 ${esc(owner.name)}</button>` : `<button data-ble="${esc(b.name)}" style="padding:4px 8px">Mine</button>`;
+    return `<div class="row"><span>${icon(b.type)} ${esc(title(b))}${b.name && b.type ? ` <span class="dim">${esc(b.type)}</span>` : ''}</span><span style="display:flex;gap:8px;align-items:center;flex:none">${cal}${tag}<span class="dim">~${b.dist} m${b.cal ? ' ✓' : ''}</span><span class="meter"><i style="width:${pct}%;background:${c}"></i></span></span></div>`;
+  }).join('') || '<div class="dim">Listening…</div>';
+}
+setInterval(async () => {
+  try {
+    const d = await (await fetch('/now')).json();
+    motion = d.motion;
+    $('status').innerHTML = motion ? `MOTION <span style="display:block;font-size:14px;font-weight:600;opacity:.85">near ${esc(beamRooms.join(' · '))}</span>` : 'STILL'; $('status').className = motion ? 'moving' : 'still';
+    $('cAlarm').textContent = d.armed ? '🚨 Alarm ARMED' : 'Alarm off'; $('cAlarm').style.color = d.armed ? 'var(--hot)' : '';
+    $('cSig').textContent = `WiFi ${d.rssi} dBm · swing ${d.swing}`; $('cBt').textContent = `${d.ble.length} Bluetooth`;
+    if (tick++ % 5 === 0) { updateRings(d.ble); updateLocated(d.located); renderLists(d) }
+  } catch { $('status').textContent = 'OFFLINE' }
+}, 100);
+
+function drawTimeline(h) {
+  const c = $('tl'), g = c.getContext('2d'), dpr = devicePixelRatio;
+  const W = c.width = c.clientWidth * dpr, H = c.height = c.clientHeight * dpr;
+  const BK = 96, per = h.minutes.length / BK, sums = [];
+  for (let i = 0; i < BK; i++) { let s = 0; for (let j = 0; j < per; j++) s += h.minutes[i * per + j]; sums.push(s) }
+  const max = Math.max(10, ...sums), bw = W / BK, base = H - 18 * dpr;
+  g.fillStyle = '#232a35'; g.fillRect(0, base, W, dpr);
+  sums.forEach((s, i) => { if (!s) return; const bh = Math.max(2 * dpr, s / max * (base - 4 * dpr)); g.fillStyle = `rgba(255,93,93,${0.35 + 0.65 * s / max})`; g.fillRect(i * bw + 1, base - bh, Math.max(1, bw - 2), bh) });
+  g.fillStyle = '#8b95a3'; g.font = `${10 * dpr}px system-ui`;
+  for (let k = 0; k <= 4; k++) {
+    const t = new Date(h.now * 1000 - (24 - k * 6) * 3600e3);
+    g.textAlign = k === 0 ? 'left' : k === 4 ? 'right' : 'center';
+    g.fillText(k === 4 ? 'now' : t.toLocaleTimeString([], {hour: 'numeric'}), k * W / 4, H - 4 * dpr);
+  }
+}
+async function loadHistory() {
+  try {
+    const h = await (await fetch('/history')).json();
+    drawTimeline(h);
+    $('events').innerHTML = h.events.slice(0, 8).map(e => `<div class="row"><span>${esc(e.text)}</span><span class="dim">${new Date(e.t * 1000).toLocaleString([], {weekday: 'short', hour: 'numeric', minute: '2-digit'})}</span></div>`).join('')
+      || '<div class="dim">No events yet. Arrivals, departures and alarms show up here.</div>';
+  } catch {}
+}
+loadHistory(); setInterval(loadHistory, 30000);
+
+// ---------- teach rooms
+ROOMS.forEach(([name]) => $('room').add(new Option(name, name)));
+$('learnb').onclick = async () => {
+  const room = $('room').value, btn = $('learnb'); let left = 20;
+  btn.disabled = true; btn.textContent = `Stay still… ${left}`;
+  const timer = setInterval(() => btn.textContent = `Stay still… ${--left > 0 ? left : 0}`, 1000);
+  try {
+    const r = await (await fetch('/learn?room=' + encodeURIComponent(room))).json();
+    $('lmsg').textContent = (r.ok ? (r.devices.length ? `Learned ${room}: heard ${r.devices.join(', ')} ✓` : `Learned ${room}, but no named devices were heard`) : r.error);
+  } finally { clearInterval(timer); btn.disabled = false; btn.textContent = 'Learn (20 s)' }
+};
+$('unlearnb').onclick = async () => { if (confirm('Forget all learned rooms?')) { await fetch('/unlearn'); say('Rooms forgotten') } };
+
+// ---------- devices: register / remove / link wearable
+const say = t => $('msg').textContent = t;
+$('regb').onclick = async () => {
+  const n = $('nm').value.trim(); if (!n) return $('nm').focus();
+  const r = await (await fetch('/register?name=' + encodeURIComponent(n))).json();
+  say(r.ok ? `Registered this phone as ${n} ✓` : r.error); if (r.ok) { $('nm').value = ''; loadHistory() }
+};
+document.addEventListener('click', async e => {
+  const f = e.target.closest('[data-forget]'), b = e.target.closest('[data-ble]'), k = e.target.closest('[data-cal]');
+  if (k) {
+    say(`Hold ${k.dataset.cal} exactly 1 m from the Mac mini and keep still… (6 s)`);
+    const r = await (await fetch('/calibrate?ble=' + encodeURIComponent(k.dataset.cal))).json();
+    say(r.ok ? `Calibrated ${k.dataset.cal}: 1 m = ${r.ref} dBm ✓` : r.error);
+  }
+  if (f && confirm(`Remove ${f.dataset.forget}?`)) { await fetch('/forget?name=' + encodeURIComponent(f.dataset.forget)); say(`Removed ${f.dataset.forget}`) }
+  if (b) { const r = await (await fetch('/link?ble=' + encodeURIComponent(b.dataset.ble))).json(); say(!r.ok ? r.error : r.linked ? `Linked ${r.linked} to you ✓` : 'Unlinked') }
+});
+
+// ---------- animation
+let last = performance.now();
+function frame(t) {
+  const dt = Math.min(0.05, (t - last) / 1000); last = t;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (canvas.width !== Math.floor(w * renderer.getPixelRatio())) { renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix() }
+  waves.forEach((m, i) => { const p = (t / 2000 + i / 3) % 1; m.scale.setScalar(0.3 + p * 3.2); m.material.opacity = (1 - p) * 0.45 });
+  pivot.rotation.y -= dt * 1.4;
+  rooms.forEach(r => r.tile.material.opacity = motion && beamRooms.includes(r.name) ? 0.32 + 0.2 * Math.sin(t / 120) : 0.16);
+  led.material.color.set(Math.sin(t / 300) > 0 ? 0x4da3ff : 0x1a3a66);
+  beamMat.color.set(motion ? 0xff5d5d : 0x4da3ff);
+  beamMat.opacity = motion ? 0.6 + 0.35 * Math.sin(t / 70) : 0.3 + 0.08 * Math.sin(t / 600);
+  macLed.material.color.set(motion ? 0xff5d5d : 0x3ecf8e);
+  if (motion && Math.random() < 0.12) spawnRipple();
+  for (let i = ripples.length - 1; i >= 0; i--) {
+    const r = ripples[i]; r.t += dt; r.m.scale.setScalar(1 + r.t * 5); r.m.material.opacity = Math.max(0, 1 - r.t / 0.9);
+    if (r.t > 0.9) { scene.remove(r.m); r.m.geometry.dispose(); r.m.material.dispose(); ripples.splice(i, 1) }
+  }
+  for (const o of placed.values()) {
+    if (o.target) o.mesh.position.lerp(o.target, 0.05);
+    o.mesh.position.y = 0.5 + 0.08 * Math.sin(t / 350);
+    o.sprite.position.set(o.mesh.position.x, o.mesh.position.y + 0.6, o.mesh.position.z);
+  }
+  for (const o of rings.values()) {
+    o.r += (o.target - o.r) * 0.08; o.mesh.scale.setScalar(o.r);
+    o.mesh.position.set(mac.position.x, o.y, mac.position.z);
+    if (o.sprite) o.sprite.position.set(mac.position.x + Math.cos(o.angle) * o.r, 0.4, mac.position.z + Math.sin(o.angle) * o.r);
+  }
+  ctl.update(); renderer.render(scene, cam); requestAnimationFrame(frame);
+}
+layout(); requestAnimationFrame(frame);
+</script></body></html>
