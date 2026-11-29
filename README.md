@@ -4,7 +4,7 @@
 
 Your WiFi signal shifts when a person walks through it. Home Radar reads the signal between your router and a Mac ten times a second and turns it into a motion sensor, a smart alarm that arms itself when everyone leaves, and a live 3D map of your home.
 
-![Home Radar demo](docs/demo.gif)
+![Home Radar: a holographic 3D map of a home with WiFi signal flowing from router to Mac](docs/demo.webp)
 
 ## Try it in 30 seconds
 
@@ -21,6 +21,8 @@ DEMO=1 python3 server.py
 ./run.sh            # builds two small Swift readers, starts the server
 # open http://localhost:8777, or http://<your-mac-ip>:8777 on your phone
 ```
+
+Add `?cinema` to the URL for a full-screen 3D view with no panels, made for demos and screen recordings.
 
 Just want to see the effect? Run `swift wifi_motion.swift`, then walk between your Mac and your router.
 
