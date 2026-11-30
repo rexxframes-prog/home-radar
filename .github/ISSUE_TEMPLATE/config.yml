@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or setup help
+    url: https://github.com/rexxframes-prog/home-radar/discussions/categories/q-a
+    about: Ask in Discussions. Issues are for bugs and features.
+  - name: Show your setup
+    url: https://github.com/rexxframes-prog/home-radar/discussions/categories/show-and-tell
+    about: Share your floor plan map or a clip of it working.

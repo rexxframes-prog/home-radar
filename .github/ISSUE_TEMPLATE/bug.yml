@@ -1,0 +1,36 @@
+name: Bug report
+description: Something doesn't work the way the README says
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you saw instead.
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      placeholder: "e.g. 15.2 (or 'demo mode' on another OS)"
+    validations:
+      required: true
+  - type: input
+    id: mac
+    attributes:
+      label: Mac model
+      placeholder: "e.g. MacBook Air M2"
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode
+      options: [Real sensors (./run.sh), Demo mode (DEMO=1)]
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Terminal output
+      description: Paste the server output. Remove MAC addresses and device names first.
+      render: text
